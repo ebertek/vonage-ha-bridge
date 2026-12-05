@@ -175,6 +175,7 @@ jobs:
             -v "$fixture/private.key:/run/secrets/private.key:ro" \
             vonage-ha-bridge:runtime-test)
           for attempt in $(seq 1 30); do
+            echo "Health check attempt $attempt"
             if docker exec "$container" wget -q --spider http://127.0.0.1:3000/health; then
               docker stop -t 15 "$container"
               test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 0
