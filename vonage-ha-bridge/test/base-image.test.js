@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+const dockerfileUrl = new URL("../Dockerfile", import.meta.url);
+const dockerfile = readFileSync(dockerfileUrl, "utf8");
 const { engines } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
@@ -15,7 +16,7 @@ function validateBase(source, engine) {
     .map((line) => line.trim());
   assert.equal(stages.length, 3);
   const base = pinnedBase.exec(stages[0]);
-  assert.ok(base, "Use a stable Node Alpine tag with an immutable index digest");
+  assert.ok(base, "Use a stable Node Alpine tag with an index digest");
   const engineMajor = /^\^(\d+)\.\d+\.\d+$/.exec(engine)?.[1];
   assert.equal(engineMajor, base[1]);
   assert.equal(stages[1], "FROM base AS builder");
@@ -23,16 +24,16 @@ function validateBase(source, engine) {
   assert.doesNotMatch(source, /^ARG (NODE_VERSION|ALPINE_VERSION)=/m);
 }
 
-test("builder and runtime share one immutable compatible upstream base", () => {
+test("both stages share one pinned upstream base", () => {
   validateBase(dockerfile, engines.node);
 });
 
-test("accept a newer minimum version within the selected Node major", () => {
+test("accept a newer minimum within the same Node major", () => {
   const major = /^\^(\d+)/.exec(engines.node)[1];
   validateBase(dockerfile, `^${major}.1.2`);
 });
 
-test("reject independent Alpine stage and unresolved version arguments", () => {
+test("reject independent Alpine and unresolved version arguments", () => {
   const incompatible = dockerfile.replace(
     "FROM base AS runtime",
     "FROM alpine:3.25",
