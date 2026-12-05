@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const dockerfile = readFileSync(
-  new URL("../Dockerfile", import.meta.url),
-  "utf8",
-);
+const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
 const { engines } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
@@ -41,7 +38,7 @@ test("reject independent Alpine stage and unresolved version arguments", () => {
     "FROM alpine:3.25",
   );
   assert.throws(() => validateBase(incompatible, engines.node));
-  const interpolated = "ARG ALPINE_VERSION=3.25\n" + dockerfile;
+  const interpolated = `ARG ALPINE_VERSION=3.25\n${dockerfile}`;
   assert.throws(() => validateBase(interpolated, engines.node));
 });
 
