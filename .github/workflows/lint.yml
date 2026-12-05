@@ -94,6 +94,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Verify multi-platform base image
+        shell: bash
         run: |
           image=$(awk '$1 == "FROM" && $4 == "base" {print $2}' vonage-ha-bridge/Dockerfile)
           docker buildx imagetools inspect --raw "$image" | jq -e '
@@ -139,13 +140,16 @@ jobs:
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
         run: |
-          major=$(node -p 'require("./vonage-ha-bridge/package.json").engines.node.match(/\d+/)[0]')
           case "$ARCHITECTURE" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac
           docker run --rm --network none --entrypoint node vonage-ha-bridge:runtime-test \
-            -e 'if (process.versions.node.split(".")[0] !== process.argv[1] ||
-              process.arch !== process.argv[2] || process.getuid() !== 10001) process.exit(1);
-              for (const dep of Object.keys(require("./package.json").dependencies)) require.resolve(dep)' \
-            "$major" "$arch"
+            -e 'const pkg = require("./package.json");
+              const [major, minor, patch] = process.versions.node.split(".").map(Number);
+              const [requiredMajor, requiredMinor, requiredPatch] = pkg.engines.node.slice(1).split(".").map(Number);
+              if (major !== requiredMajor || minor < requiredMinor ||
+                (minor === requiredMinor && patch < requiredPatch) ||
+                process.arch !== process.argv[1] || process.getuid() !== 10001) process.exit(1);
+              for (const dep of Object.keys(pkg.dependencies)) require.resolve(dep)' \
+            "$arch"
           docker run --rm --network none --entrypoint /bin/sh vonage-ha-bridge:runtime-test \
             -c 'test -s /etc/alpine-release && ! command -v npm && ! command -v npx'
 

@@ -17,7 +17,8 @@ function validateBase(source, engine) {
     stages[0],
   );
   assert.ok(base, "Use a stable Node Alpine tag with an immutable index digest");
-  assert.equal(engine, `^${base[1]}.0.0`);
+  const engineMajor = /^\^(\d+)\.\d+\.\d+$/.exec(engine)?.[1];
+  assert.equal(engineMajor, base[1]);
   assert.equal(stages[1], "FROM base AS builder");
   assert.equal(stages[2], "FROM base AS runtime");
   assert.doesNotMatch(source, /^ARG (NODE_VERSION|ALPINE_VERSION)=/m);
@@ -25,6 +26,11 @@ function validateBase(source, engine) {
 
 test("builder and runtime share one immutable compatible upstream base", () => {
   validateBase(dockerfile, engines.node);
+});
+
+test("accept a newer minimum version within the selected Node major", () => {
+  const major = /^\^(\d+)/.exec(engines.node)[1];
+  validateBase(dockerfile, `^${major}.1.2`);
 });
 
 test("reject independent Alpine stage and unresolved version arguments", () => {
