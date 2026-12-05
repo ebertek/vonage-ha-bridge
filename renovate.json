@@ -1,4 +1,52 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"]
+  "extends": [
+    "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "Track the complete Node Alpine image and security rebuilds",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "pinDigests": true,
+      "automerge": false
+    },
+    {
+      "description": "Coordinate stable Node major upgrades with the application engine",
+      "matchManagers": [
+        "dockerfile",
+        "npm"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "Node.js runtime major",
+      "automerge": false
+    },
+    {
+      "description": "Allow current stable Node engine releases, not prereleases",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "engines"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "versioning": "npm",
+      "rangeStrategy": "replace",
+      "ignoreUnstable": true
+    }
+  ]
 }

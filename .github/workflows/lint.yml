@@ -60,7 +60,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version-file: vonage-ha-bridge/package.json
+          check-latest: true
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund --package-lock=false
@@ -68,9 +69,14 @@ jobs:
       - name: Run tests
         run: npm test
 
-  docker-runtime:
-    name: Docker - Runtime Validation
+  docker-runtime-platform:
+    name: Docker - Runtime Validation (${{ matrix.architecture }})
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [amd64, arm64]
 
     permissions:
       contents: read
@@ -81,19 +87,32 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Verify multi-platform base image
+        run: |
+          image=$(awk '$1 == "FROM" && $4 == "base" {print $2}' vonage-ha-bridge/Dockerfile)
+          docker buildx imagetools inspect --raw "$image" | jq -e '
+            [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] as $arch
+            | ($arch | index("amd64")) != null and ($arch | index("arm64")) != null
+          ' >/dev/null
 
       - name: Build Docker image
         uses: docker/build-push-action@v7
         with:
           context: ./vonage-ha-bridge
           file: ./vonage-ha-bridge/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.architecture }}
           push: false
           load: true
           pull: true
           tags: vonage-ha-bridge:runtime-test
+          build-args: |
+            DEPENDENCY_REFRESH=${{ github.run_id }}
 
       - name: Verify Node.js runtime
         run: |
@@ -107,7 +126,7 @@ jobs:
           docker run --rm \
             --entrypoint /bin/sh \
             vonage-ha-bridge:runtime-test \
-            -c 'ldd /usr/local/bin/node'
+            -c 'output=$(ldd /usr/local/bin/node 2>&1) && printf "%s\n" "$output" && ! echo "$output" | grep -Ei "not found|error loading|error relocating"'
 
       - name: Verify application syntax
         run: |
@@ -115,3 +134,73 @@ jobs:
             --entrypoint node \
             vonage-ha-bridge:runtime-test \
             --check src/server.js
+
+      - name: Verify runtime policy and dependencies
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          major=$(node -p 'require("./vonage-ha-bridge/package.json").engines.node.match(/\d+/)[0]')
+          case "$ARCHITECTURE" in amd64) arch=x64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac
+          docker run --rm --network none --entrypoint node vonage-ha-bridge:runtime-test \
+            -e 'if (process.versions.node.split(".")[0] !== process.argv[1] ||
+              process.arch !== process.argv[2] || process.getuid() !== 10001) process.exit(1);
+              for (const dep of Object.keys(require("./package.json").dependencies)) require.resolve(dep)' \
+            "$major" "$arch"
+          docker run --rm --network none --entrypoint /bin/sh vonage-ha-bridge:runtime-test \
+            -c 'test -s /etc/alpine-release && ! command -v npm && ! command -v npx'
+
+      - name: Smoke test isolated container
+        run: |
+          fixture=$(mktemp -d)
+          container=""
+          cleanup() {
+            if [ -n "$container" ]; then
+              docker rm -f "$container" >/dev/null || true
+            fi
+            rm -rf "$fixture"
+          }
+          trap cleanup EXIT
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$fixture/private.key"
+          chmod 644 "$fixture/private.key"
+          container=$(docker run -d --network none \
+            -e VONAGE_API_KEY=ci-fixture \
+            -e VONAGE_FROM_NUMBER=12025550100 \
+            -e VONAGE_APPLICATION_ID=ci-fixture \
+            -e INTERNAL_API_TOKEN=ci-fixture \
+            -e VONAGE_SIGNATURE_SECRET=ci-fixture \
+            -v "$fixture/private.key:/run/secrets/private.key:ro" \
+            vonage-ha-bridge:runtime-test)
+          for attempt in $(seq 1 30); do
+            if docker exec "$container" wget -q --spider http://127.0.0.1:3000/health; then
+              docker stop -t 15 "$container"
+              test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 0
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$container"
+          exit 1
+
+      - name: Scan validated container image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: vonage-ha-bridge:runtime-test
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+
+  docker-runtime:
+    name: Docker - Runtime Validation
+    runs-on: ubuntu-latest
+    needs: docker-runtime-platform
+    if: ${{ always() }}
+    permissions: {}
+    steps:
+      - name: Require both architecture checks
+        env:
+          RESULT: ${{ needs.docker-runtime-platform.result }}
+        run: test "$RESULT" = success
