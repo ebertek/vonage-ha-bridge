@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG NODE_VERSION=26
-ARG ALPINE_VERSION=3.24
+ARG ALPINE_VERSION=3.25
 
 # Build stage
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS builder
