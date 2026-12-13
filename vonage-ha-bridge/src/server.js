@@ -13,6 +13,12 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import { formatLoggedUrl } from "./http-log.js";
 import {
+  dispatchReceipt,
+  invalidProviderResponse,
+  isProviderId,
+  outboundFailure,
+} from "./dispatch.js";
+import {
   classifyCallResult,
   responseForCallResult,
   VoiceCallResultTracker,
@@ -523,7 +529,7 @@ function createRateLimiter({ windowMs, maxRequests, keyGenerator, label }) {
       if (rateLimitStore.size >= 10_000) {
         logger.warn("Rate limit store full — rejecting request", {
           label,
-          key,
+          ...(config.redactLogs ? {} : { key }),
         });
         response.status(429).json({ error: "Too many requests" });
         return;
@@ -544,7 +550,7 @@ function createRateLimiter({ windowMs, maxRequests, keyGenerator, label }) {
 
       logger.warn("Rate limit exceeded", {
         label,
-        key,
+        ...(config.redactLogs ? {} : { key }),
         retry_after_seconds: retryAfterSeconds,
       });
 
@@ -767,15 +773,14 @@ async function sendSms({ to, text, clientRef }) {
     },
   });
 
-  if (!result.data?.message_uuid) {
-    throw new Error("Vonage Messages API returned no message_uuid");
+  if (!isProviderId(result.data?.message_uuid)) {
+    throw invalidProviderResponse();
   }
 
   logger.info("SMS accepted by Messages API", {
-    to: toNumber,
     message_uuid: result.data.message_uuid,
     client_ref: payload.client_ref ?? null,
-    ...(config.redactLogs ? {} : { text: payload.text }),
+    ...(config.redactLogs ? {} : { to: toNumber, text: payload.text }),
   });
 
   return result.data;
@@ -854,6 +859,10 @@ async function createOutboundCall({
       "Content-Type": "application/json",
     },
   });
+
+  if (!isProviderId(result.data?.uuid)) {
+    throw invalidProviderResponse();
+  }
 
   // A successful create-call response is acceptance, not proof of delivery.
   logger.info("Outbound Voice call accepted by Vonage", {
@@ -1290,29 +1299,15 @@ app.post(
       }
 
       const result = await sendSms({ to, text, clientRef });
-      response.json(result);
-    } catch (error) {
-      // Vonage rejected the request (4xx from their API)
-      if (error.response?.status >= 400 && error.response?.status < 500) {
-        response.status(400).json({
-          error: "Vonage rejected the request",
-          details: error.response?.data ?? error.message,
-        });
-        return;
-      }
-      // Vonage unreachable or 5xx
-      if (error.response || error.code === "ECONNABORTED") {
-        response.status(502).json({
-          error: "Vonage API request failed",
-          details: error.response?.data ?? error.message,
-        });
-        return;
-      }
-      // Local fault (e.g. JWT signing, phone normalization)
-      response.status(500).json({
-        error: "Internal error",
-        details: error.message,
+      response.json({
+        ...result,
+        dispatch: dispatchReceipt("sms", "accepted", {
+          provider_id: result.message_uuid,
+        }),
       });
+    } catch (error) {
+      const failure = outboundFailure("sms", error);
+      response.status(failure.status).json(failure.body);
     }
   },
 );
@@ -1375,45 +1370,25 @@ app.post(
         mode: mode === "connect" ? "connect" : "talk",
       });
 
+      const accepted = {
+        ...result,
+        dispatch: dispatchReceipt("voice", "accepted", {
+          provider_id: result.uuid,
+        }),
+      };
       if (!shouldWait) {
-        response.json(result);
+        response.json(accepted);
         return;
       }
 
-      if (typeof result.uuid !== "string" || !result.uuid) {
-        response.status(502).json({
-          error: "Vonage accepted call without returning a call UUID",
-          call_result: { outcome: "unknown", status: "missing_call_uuid" },
-        });
-        return;
-      }
       const callResult = await voiceCallResultTracker.wait(result.uuid, {
         timeoutMs: waitSeconds * 1000,
       });
-      const final = responseForCallResult(result, callResult);
+      const final = responseForCallResult(accepted, callResult);
       response.status(final.status).json(final.body);
     } catch (error) {
-      // Vonage rejected the request (4xx from their API)
-      if (error.response?.status >= 400 && error.response?.status < 500) {
-        response.status(400).json({
-          error: "Vonage rejected the request",
-          details: error.response?.data ?? error.message,
-        });
-        return;
-      }
-      // Vonage unreachable or 5xx
-      if (error.response || error.code === "ECONNABORTED") {
-        response.status(502).json({
-          error: "Vonage API request failed",
-          details: error.response?.data ?? error.message,
-        });
-        return;
-      }
-      // Local fault (e.g. JWT signing, phone normalization)
-      response.status(500).json({
-        error: "Internal error",
-        details: error.message,
-      });
+      const failure = outboundFailure("voice", error);
+      response.status(failure.status).json(failure.body);
     }
   },
 );
@@ -1431,7 +1406,7 @@ app.use((error, _request, response, _next) => {
   response.status(500).json({ error: "Internal server error" });
 });
 
-const server = app.listen(config.port, () => {
+export const server = app.listen(config.port, () => {
   logger.info("Server started", {
     version: config.version,
     port: config.port,

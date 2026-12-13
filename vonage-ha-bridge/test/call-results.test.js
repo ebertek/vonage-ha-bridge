@@ -119,6 +119,7 @@ test("timeouts mean unknown outcome, not a failed or cancelled call", async () =
   const result = await tracker.wait(uuid, { timeoutMs: 25 });
   assert.equal(result.outcome, "unknown");
   assert.equal(result.status, "result_timeout");
+  assert.equal(result.last_observed_status, "answered");
 
   tracker.observe({
     ...base,
@@ -177,7 +178,13 @@ test("pre-response event tracking remains bounded", () => {
 });
 
 test("synchronous HTTP response distinguishes success, carrier failure and unknown", () => {
-  const accepted = { uuid, status: "started" };
+  const dispatch = {
+    version: 1,
+    channel: "voice",
+    status: "accepted",
+    provider_id: uuid,
+  };
+  const accepted = { uuid, status: "started", dispatch };
   const successful = responseForCallResult(accepted, {
     uuid,
     outcome: "completed",
@@ -193,6 +200,7 @@ test("synchronous HTTP response distinguishes success, carrier failure and unkno
     sip_code: 500,
   });
   assert.equal(failed.status, 502);
+  assert.deepEqual(failed.body.dispatch, dispatch);
   assert.equal(failed.body.call_result.sip_code, 500);
 
   const uncertain = responseForCallResult(accepted, {
@@ -200,6 +208,7 @@ test("synchronous HTTP response distinguishes success, carrier failure and unkno
     outcome: "unknown",
   });
   assert.equal(uncertain.status, 504);
+  assert.deepEqual(uncertain.body.dispatch, dispatch);
   assert.equal(uncertain.body.call_result.outcome, "unknown");
 });
 
@@ -221,4 +230,18 @@ test("asynchronous callbacks classify ordinary successful completion", () => {
     classifyCallResult({ ...base, status: "answered" }).outcome,
     "answered",
   );
+});
+
+test("busy completion is unanswered before or after the busy callback", async () => {
+  for (const statuses of [
+    ["completed", "busy"],
+    ["busy", "completed"],
+  ]) {
+    const tracker = new VoiceCallResultTracker();
+    const waiting = tracker.wait(uuid, { timeoutMs: 1000 });
+    for (const status of statuses) {
+      tracker.observe({ ...base, status, sip_code: 486 });
+    }
+    assert.equal((await waiting).outcome, "not_answered");
+  }
 });

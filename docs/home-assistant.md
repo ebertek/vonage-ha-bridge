@@ -19,7 +19,8 @@ rest_command:
       {
         "to": {{ to | tojson }},
         "text": {{ text | tojson }},
-        "mode": {{ mode | default('talk') | tojson }}
+        "mode": {{ mode | default('talk') | tojson }},
+        "waitForResult": {{ wait_for_result | default(false) | bool | tojson }}
       }
 
   send_sms:
@@ -41,26 +42,27 @@ The example hostname `vonage` assumes HA and the bridge share a Docker network. 
 vonage_bridge_api_token: your-internal-api-token
 ```
 
-If `VOICE_WAIT_FOR_RESULT=true` (the default in the example `ebertek-compose` deployment), a call can take up to `VOICE_WAIT_FOR_RESULT_TIMEOUT_S` (default 30 seconds). Set the HA REST command timeout **higher** than that; 45 seconds works for the default wait.
+This example requests an acceptance receipt by default. When opting into `wait_for_result: true`, budget for both the provider HTTP request and the wait for callbacks. The 45-second example covers the default 10-second provider timeout and 30-second callback wait.
 
-## Check the result of an outbound call
+## Record dispatch acceptance
 
-Home Assistant's REST command does not automatically fail an automation for HTTP 502/504. Capture its response and explicitly stop on a non-200 status:
+Use the response body and record the provider identifier when available. Capture an empty response as unconfirmed if Home Assistant times out before a receipt arrives. Keep the claim for an unconfirmed request and review it in provider history before any manual retry.
 
 ```yaml
+- variables:
+    vonage_call: {}
 - action: rest_command.make_call
   data:
     to: "12025550123"
     text: "Water leak detected!"
+    wait_for_result: false
   response_variable: vonage_call
-
-- if: "{{ vonage_call.status | int != 200 }}"
-  then:
-    - stop: "Vonage call failed or its outcome is unknown"
-      error: true
+  continue_on_error: true
+- variables:
+    dispatch: "{{ vonage_call.get('content', {}).get('dispatch', {}) if vonage_call.get('content') is mapping else {} }}"
 ```
 
-A 502 indicates a reported call failure, while 504 means no final result arrived before the wait expired. A timed-out call may still complete later; don't blindly retry it.
+The versioned [dispatch receipt](../README.md#dispatch-receipts-and-call-results) describes provider acceptance. SMS `submitted` and `delivered` arrive via delivery callbacks. Voice ringing, answer, unanswered, and completion arrive through voice callbacks. A call may complete after a client timeout.
 
 ## Receive asynchronous call failure notifications
 

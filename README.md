@@ -122,19 +122,35 @@ Example call:
 
 `mode` defaults to `talk` (inline TTS NCCO); `connect` also supports `dtmfAnswer` / `dtmf_answer`. Optional `language` and `style` override the TTS defaults. `waitForResult` and `timeoutSeconds` override the Voice environment settings per call.
 
-### Call results
+### Dispatch receipts and call results
 
-Without waiting, HTTP 200 means **Vonage accepted the request**, not that the call succeeded. With waiting enabled:
+Both outbound endpoints include a `dispatch` receipt when the bridge can classify the provider response. Existing top-level provider fields, including `message_uuid` for SMS and `uuid` for calls, remain available on successful responses.
 
-| HTTP status | Meaning                                                                 |
-| ----------- | ----------------------------------------------------------------------- |
-| `200`       | Call completed successfully                                             |
-| `502`       | Call failed, was rejected, or was not answered                          |
-| `504`       | Final result not confirmed before timeout; the call may still be active |
+```json
+{
+  "dispatch": {
+    "version": 1,
+    "channel": "sms",
+    "status": "accepted",
+    "provider_id": "aaaaaaaa-bbbb-4ccc-8ddd-aaaaaaaaaaaa"
+  }
+}
+```
 
-The bridge does not retry or hang up calls automatically. Every Voice event is also forwarded to the HA webhook with the original `payload` and a normalized `call_result`, so automations can handle failures asynchronously.
+- `accepted` records Vonage acceptance. Use `provider_id` to correlate with later webhooks or provider history.
+- `rejected` records an explicit provider rejection, such as a provider authentication error.
+- `ambiguous` means acceptance could not be established, for example after an upstream timeout or malformed response. Error receipts contain a short `reason` code.
+- Bridge authentication, validation and rate-limit errors can occur before any provider request and are reported by the HTTP status.
 
-**Home Assistant:** set your `rest_command` timeout higher than the Voice wait (for example, 45 seconds for a 30-second wait). HA does not automatically fail an automation for HTTP 502/504; inspect `response_variable.status`. See [Home Assistant examples](docs/home-assistant.md) for REST commands, failure handling, notifications, and the Vonage account balance sensor.
+For call dispatch receipts without waiting for the carrier outcome, send `"waitForResult": false`. When waiting for a carrier outcome, `call_result` and the HTTP status describe the wait. The separate `dispatch` receipt still records acceptance for failed calls or expired waits.
+
+| HTTP status | Meaning when a `call_result` is present       |
+| ----------- | --------------------------------------------- |
+| `200`       | Provider reported successful completion       |
+| `502`       | Provider reported a failure or no answer      |
+| `504`       | Final outcome unavailable before the deadline |
+
+Voice callbacks report ringing, answer, and termination independently. Provider answer/completion can include voicemail or an automated endpoint. SMS delivery is reported separately by a delivery callback or provider history. The bridge does not retry or hang up calls automatically. See [Home Assistant examples](docs/home-assistant.md) for timeouts and event handling.
 
 ## Security
 

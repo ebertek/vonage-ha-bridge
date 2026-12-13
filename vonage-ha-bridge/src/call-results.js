@@ -54,6 +54,7 @@ export function responseForCallResult(accepted, result) {
       status: 504,
       body: {
         error: "Call outcome not confirmed before timeout",
+        dispatch: accepted.dispatch,
         call_result: result,
       },
     };
@@ -62,6 +63,7 @@ export function responseForCallResult(accepted, result) {
     status: 502,
     body: {
       error: "Vonage call did not complete successfully",
+      dispatch: accepted.dispatch,
       call_result: result,
     },
   };
@@ -101,6 +103,7 @@ export class VoiceCallResultTracker {
       this.prune();
       entry = {
         answered: false,
+        ringing: false,
         result: null,
         waiters: new Set(),
         expiresAt: Date.now() + this.retentionMs,
@@ -126,6 +129,9 @@ export class VoiceCallResultTracker {
     entry.expiresAt = Date.now() + this.retentionMs;
     if (entry.result) {
       return;
+    }
+    if (event.status === "ringing") {
+      entry.ringing = true;
     }
     if (event.status === "answered") {
       entry.answered = true;
@@ -169,6 +175,11 @@ export class VoiceCallResultTracker {
             uuid,
             outcome: "unknown",
             status: "result_timeout",
+            last_observed_status: entry.answered
+              ? "answered"
+              : entry.ringing
+                ? "ringing"
+                : null,
             sip_code: null,
             detail: null,
           }),

@@ -1,0 +1,83 @@
+{
+  "smsAccepted": {
+    "status": 200,
+    "content": {
+      "message_uuid": "aaaaaaaa-bbbb-4ccc-8ddd-aaaaaaaaaaaa",
+      "dispatch": {
+        "version": 1,
+        "channel": "sms",
+        "status": "accepted",
+        "provider_id": "aaaaaaaa-bbbb-4ccc-8ddd-aaaaaaaaaaaa"
+      }
+    }
+  },
+  "voiceAccepted": {
+    "status": 200,
+    "content": {
+      "uuid": "bbbbbbbb-cccc-4ddd-8eee-bbbbbbbbbbbb",
+      "status": "started",
+      "dispatch": {
+        "version": 1,
+        "channel": "voice",
+        "status": "accepted",
+        "provider_id": "bbbbbbbb-cccc-4ddd-8eee-bbbbbbbbbbbb"
+      }
+    }
+  },
+  "providerAuthentication": {
+    "status": 400,
+    "content": {
+      "error": "Vonage rejected the request",
+      "dispatch": {
+        "version": 1,
+        "channel": "sms",
+        "status": "rejected",
+        "reason": "provider_authentication"
+      }
+    }
+  },
+  "malformedVoiceResponse": {
+    "status": 502,
+    "content": {
+      "error": "Vonage response did not confirm acceptance",
+      "dispatch": {
+        "version": 1,
+        "channel": "voice",
+        "status": "ambiguous",
+        "reason": "malformed_provider_response"
+      }
+    }
+  },
+  "providerTimeout": {
+    "status": 502,
+    "content": {
+      "error": "Vonage API request failed",
+      "dispatch": {
+        "version": 1,
+        "channel": "voice",
+        "status": "ambiguous",
+        "reason": "provider_timeout"
+      }
+    }
+  },
+  "voiceWaitTimeout": {
+    "status": 504,
+    "content": {
+      "error": "Call outcome not confirmed before timeout",
+      "dispatch": {
+        "version": 1,
+        "channel": "voice",
+        "status": "accepted",
+        "provider_id": "bbbbbbbb-cccc-4ddd-8eee-bbbbbbbbbbbb"
+      },
+      "call_result": {
+        "uuid": "bbbbbbbb-cccc-4ddd-8eee-bbbbbbbbbbbb",
+        "outcome": "unknown",
+        "status": "result_timeout",
+        "last_observed_status": null,
+        "sip_code": null,
+        "detail": null
+      }
+    }
+  }
+}

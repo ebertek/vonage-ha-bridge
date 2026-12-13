@@ -64,15 +64,18 @@ export function classifyVoiceCallEvent(payload) {
   } = summarizeVoiceCallEvent(payload);
 
   if (
+    UNANSWERED_STATUSES.has(status) ||
+    (status === "completed" && sipCode === 486)
+  ) {
+    return "not_answered";
+  }
+
+  if (
     FAILURE_STATUSES.has(status) ||
     (status === "completed" &&
       ((sipCode !== null && sipCode >= 400) || FAILURE_DETAILS.has(detail)))
   ) {
     return "failed";
-  }
-
-  if (UNANSWERED_STATUSES.has(status)) {
-    return "not_answered";
   }
 
   if (typeof payload?.reason === "string") {
