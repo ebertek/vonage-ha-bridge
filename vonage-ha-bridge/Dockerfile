@@ -40,7 +40,8 @@ LABEL org.opencontainers.image.description="Vonage to Home Assistant bridge for 
       org.opencontainers.image.version="${VERSION}"
 
 # hadolint ignore=DL3018
-RUN apk add --no-cache libstdc++ libatomic dumb-init \
+RUN apk add --no-cache --upgrade libstdc++ libatomic dumb-init \
+        busybox busybox-binsh ssl_client \
     && rm -rf /usr/local/lib/node_modules /usr/local/include/node /opt/yarn-* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/yarn /usr/local/bin/yarnpkg \
