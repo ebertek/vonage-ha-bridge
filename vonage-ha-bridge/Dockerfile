@@ -2,7 +2,7 @@
 
 # Follow the latest Alpine variant published for the selected Node release.
 # Renovate tracks the immutable multi-platform index, including Alpine rebuilds.
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS base
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 
 # Build stage
 FROM base AS builder
@@ -40,7 +40,8 @@ LABEL org.opencontainers.image.description="Vonage to Home Assistant bridge for 
       org.opencontainers.image.version="${VERSION}"
 
 # hadolint ignore=DL3018
-RUN apk add --no-cache libstdc++ libatomic dumb-init \
+RUN apk add --no-cache --upgrade libstdc++ libatomic dumb-init \
+        busybox busybox-binsh ssl_client \
     && rm -rf /usr/local/lib/node_modules /usr/local/include/node /opt/yarn-* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/yarn /usr/local/bin/yarnpkg \
